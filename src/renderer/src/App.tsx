@@ -1,0 +1,76 @@
+import { useEffect, useRef, useState } from 'react'
+import type { LlmConfigView } from '../../shared/types'
+import BrowserPane from './components/BrowserPane'
+import ChatPanel from './components/ChatPanel'
+import SettingsDialog from './components/SettingsDialog'
+import { useTheme } from './hooks/useTheme'
+
+const MIN_CHAT_WIDTH = 340
+const MIN_BROWSER_WIDTH = 520
+
+export default function App() {
+  const { theme, toggle } = useTheme()
+  const [config, setConfig] = useState<LlmConfigView | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [chatWidth, setChatWidth] = useState<number>(() => {
+    const stored = Number(localStorage.getItem('irpa-chat-width'))
+    return Number.isFinite(stored) && stored >= MIN_CHAT_WIDTH ? stored : 460
+  })
+  const widthRef = useRef(chatWidth)
+  widthRef.current = chatWidth
+  const draggingRef = useRef(false)
+
+  useEffect(() => {
+    void window.irpa.config.get().then(setConfig)
+  }, [])
+
+  useEffect(() => {
+    const onMove = (event: MouseEvent): void => {
+      if (!draggingRef.current) return
+      const max = Math.max(MIN_CHAT_WIDTH, window.innerWidth - MIN_BROWSER_WIDTH)
+      setChatWidth(Math.min(Math.max(event.clientX, MIN_CHAT_WIDTH), max))
+    }
+    const onUp = (): void => {
+      if (!draggingRef.current) return
+      draggingRef.current = false
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      localStorage.setItem('irpa-chat-width', String(widthRef.current))
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+  }, [])
+
+  return (
+    <div className="flex h-dvh w-full overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
+      <div className="h-full shrink-0" style={{ width: chatWidth }}>
+        <ChatPanel
+          config={config}
+          theme={theme}
+          onToggleTheme={toggle}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+      </div>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        className="w-[5px] shrink-0 cursor-col-resize bg-[var(--border)] transition-colors hover:bg-[var(--primary)]"
+        onMouseDown={() => {
+          draggingRef.current = true
+          document.body.style.cursor = 'col-resize'
+          document.body.style.userSelect = 'none'
+        }}
+      />
+      <BrowserPane visible={!settingsOpen} />
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onSaved={setConfig}
+      />
+    </div>
+  )
+}
