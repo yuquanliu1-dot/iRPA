@@ -9,7 +9,8 @@ import {
   RotateCw,
   Star,
   Volume2,
-  VolumeX
+  VolumeX,
+  X
 } from 'lucide-react'
 import { canonicalUrl, isBookmarkableUrl, type Bookmark, type BrowserState } from '../../../shared/types'
 import BookmarkBar from './BookmarkBar'
@@ -104,7 +105,13 @@ export default function BrowserPane({ visible }: { visible: boolean }) {
       setBanner(null)
       setState(await action())
     } catch (err) {
-      setBanner({ text: err instanceof Error ? err.message : String(err), kind: 'error' })
+      // Drop the IPC wrapper ("Error invoking remote method 'xxx': Error: ...")
+      // so the message reads like an ordinary browser error.
+      const message = (err instanceof Error ? err.message : String(err)).replace(
+        /^Error invoking remote method '[^']+': (?:Error: )?/,
+        ''
+      )
+      setBanner({ text: message, kind: 'error' })
     }
   }
 
@@ -256,13 +263,21 @@ export default function BrowserPane({ visible }: { visible: boolean }) {
       )}
       {banner && (
         <div
-          className="hairline-bottom px-3 py-1.5 text-[11px]"
+          className="hairline-bottom flex items-start gap-2 px-3 py-1.5 text-[11px]"
           style={{
             color: banner.kind === 'error' ? 'var(--destructive)' : 'var(--success)',
             background: banner.kind === 'error' ? 'var(--destructive-soft)' : 'var(--primary-soft)'
           }}
         >
-          {banner.text}
+          <span className="min-w-0 flex-1 break-all">{banner.text}</span>
+          <button
+            type="button"
+            title="关闭"
+            className="shrink-0 opacity-70 hover:opacity-100"
+            onClick={() => setBanner(null)}
+          >
+            <X size={12} />
+          </button>
         </div>
       )}
       {managerOpen && (

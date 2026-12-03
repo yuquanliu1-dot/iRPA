@@ -1,7 +1,7 @@
 import { WebContentsView } from 'electron'
 import type { BrowserWindow, WebContents } from 'electron'
 import type { Locator, Page } from 'playwright-core'
-import type { BrowserState, Rect } from '../shared/types'
+import { canonicalUrl, type BrowserState, type Rect } from '../shared/types'
 import { collectElements, parseAriaTree, type SnapshotElement } from './aria'
 import { applyChromeFingerprint, chromeUserAgent } from './fingerprint'
 import { humanClick, humanDrag, humanPause, humanScroll, humanType, scrollIntoView } from './human'
@@ -165,7 +165,23 @@ export class BrowserPane {
     // place before the navigation starts. Browsing must not depend on
     // Playwright being available, so a failure here is not fatal.
     await this.page().catch(() => undefined)
-    await this.withLoadTimeout(this.view.webContents.loadURL(url), url)
+    try {
+      await this.withLoadTimeout(this.view.webContents.loadURL(url), url)
+    } catch (error) {
+      // Sites frequently redirect during the initial load (login bounce, SPA
+      // route guard). Chromium then cancels the original navigation and
+      // loadURL rejects with ERR_FAILED even though the redirect lands on a
+      // working page. Let it settle, and only report the failure when the
+      // view is still on the URL we asked for.
+      await this.waitForIdle(5_000)
+      const landed = this.view.webContents.getURL()
+      const moved =
+        landed !== '' &&
+        landed !== 'about:blank' &&
+        !landed.startsWith('chrome-error://') &&
+        canonicalUrl(landed) !== canonicalUrl(url)
+      if (!moved) throw error
+    }
     await sleep(300)
     await this.fitToWidth()
     return this.getState()
