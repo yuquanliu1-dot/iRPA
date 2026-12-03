@@ -86,12 +86,15 @@ export type AgentUiEvent =
   | { type: 'assistant_end' }
   | { type: 'tool_start'; id: string; name: string; label: string; args: unknown }
   | { type: 'tool_end'; id: string; name: string; label: string; isError: boolean; summary: string }
+  /** The run failed but is being retried on the same transcript. */
+  | { type: 'retry'; text: string }
   | { type: 'run_end'; error?: string }
 
 /** One entry of the chat transcript, as shown in the message list. */
 export type ChatItem =
   | { kind: 'user'; id: string; text: string }
   | { kind: 'assistant'; id: string; text: string; streaming: boolean; error?: boolean }
+  | { kind: 'notice'; id: string; text: string }
   | {
       kind: 'tool'
       id: string

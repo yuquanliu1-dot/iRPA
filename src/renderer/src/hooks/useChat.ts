@@ -35,6 +35,12 @@ function applyEvent(items: ChatItem[], event: AgentUiEvent): ChatItem[] {
           ? { ...item, status: event.isError ? 'error' : 'done', summary: event.summary }
           : item
       )
+    case 'retry': {
+      // The failed turn is dropped from the transcript, so its partial answer
+      // must go from the chat as well.
+      const kept = items[items.length - 1]?.kind === 'assistant' ? items.slice(0, -1) : items
+      return [...kept, { kind: 'notice', id: crypto.randomUUID(), text: event.text }]
+    }
     case 'run_end': {
       const settled = items.map((item) =>
         item.kind === 'tool' && item.status === 'running'
@@ -44,8 +50,11 @@ function applyEvent(items: ChatItem[], event: AgentUiEvent): ChatItem[] {
             : item
       )
       if (event.error) {
+        // The failed turn was dropped from the transcript, so its partial
+        // answer must not stay in the chat either.
+        const kept = settled[settled.length - 1]?.kind === 'assistant' ? settled.slice(0, -1) : settled
         return [
-          ...settled,
+          ...kept,
           { kind: 'assistant', id: crypto.randomUUID(), text: event.error, streaming: false, error: true }
         ]
       }

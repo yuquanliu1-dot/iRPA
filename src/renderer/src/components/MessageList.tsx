@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Sparkles } from 'lucide-react'
+import { RefreshCw, Sparkles } from 'lucide-react'
 import type { ChatItem } from '../../../shared/types'
 import ToolCallCard from './ToolCallCard'
 
@@ -74,6 +74,17 @@ export default function MessageList({
             }
             if (item.kind === 'tool') {
               return <ToolCallCard key={item.id} item={item} />
+            }
+            if (item.kind === 'notice') {
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-center gap-1.5 px-1 text-[11px] leading-5 text-[var(--muted-foreground)]"
+                >
+                  <RefreshCw size={11} className="shrink-0 animate-spin" />
+                  <span>{item.text}</span>
+                </div>
+              )
             }
             return (
               <div

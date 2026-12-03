@@ -1,11 +1,13 @@
 import { Agent } from '@mariozechner/pi-agent-core'
 import type { AgentEvent, AgentMessage } from '@mariozechner/pi-agent-core'
+import { streamSimple } from '@mariozechner/pi-ai'
 import type { Message, TextContent } from '@mariozechner/pi-ai'
 import type { AgentUiEvent, ChatItem, SessionSummary, SessionView } from '../shared/types'
 import type { BrowserPane } from './browser'
 import { getActiveChannel } from './configStore'
 import { compactForStorage, pruneContext } from './context'
 import { buildModel } from './llm'
+import { backoffMs, classifyFailure, describeFailure, guardStream, isRecoverable, STREAM_IDLE_MS } from './recovery'
 import {
   createSession,
   deleteSession as removeSession,
@@ -32,6 +34,16 @@ const SYSTEM_PROMPT = `你是一个桌面 RPA 助手，负责操控应用右侧�
 回答要求：
 - 用用户使用的语言回复（默认中文），简洁说明你正在做什么以及最终结果。
 - 任务完成后给出简短总结；无法完成时说明卡在哪一步、需要用户提供什么。`
+
+/** How often a failed request is retried before the run is given up on. */
+const MAX_RECOVERIES = 3
+
+/**
+ * How long one request may take before it counts as hung. The SDK default is
+ * ten minutes, which is a long time to stare at a frozen chat - and the SDK
+ * would then retry the same request twice on its own.
+ */
+const REQUEST_TIMEOUT_MS = 300_000
 
 function summarizeToolResult(result: unknown): string {
   const content = (result as { content?: { type: string; text?: string }[] } | undefined)?.content ?? []
@@ -125,7 +137,8 @@ export function setupAgent(
 ): AgentRuntime {
   let agent: Agent | null = null
   let aborted = false
-  let runEnded = false
+  // Shrinks the context budget after a "too long" failure, so the retry fits.
+  let contextScale = 1
   // The transcript of the active session, kept here until an agent exists.
   let pendingMessages: AgentMessage[] | null = getActiveSession().messages
 
@@ -133,7 +146,6 @@ export function setupAgent(
     switch (event.type) {
       case 'agent_start':
         aborted = false
-        runEnded = false
         emit({ type: 'run_start' })
         break
       case 'message_update': {
@@ -164,13 +176,11 @@ export function setupAgent(
           summary: summarizeToolResult(event.result)
         })
         break
-      case 'agent_end': {
-        runEnded = true
+      case 'agent_end':
+        // The outcome is decided by the run loop below: a failed request may
+        // be retried on the same transcript, so run_end is emitted there.
         persistCurrent()
-        const error = aborted ? undefined : agent?.state.errorMessage
-        emit({ type: 'run_end', ...(error ? { error } : {}) })
         break
-      }
       default:
         break
     }
@@ -192,9 +202,23 @@ export function setupAgent(
           ) as Message[],
         getApiKey: () => getActiveChannel().apiKey,
         toolExecution: 'sequential',
+        // Own the request deadline: the SDK would wait ten minutes and then
+        // retry the same request twice on its own, without telling anyone.
+        streamFn: (model, context, options) => {
+          const controller = new AbortController()
+          const onAbort = (): void => controller.abort()
+          options?.signal?.addEventListener('abort', onAbort, { once: true })
+          const inner = streamSimple(model, context, {
+            ...options,
+            signal: controller.signal,
+            timeoutMs: REQUEST_TIMEOUT_MS,
+            maxRetries: 0
+          })
+          return guardStream(inner, controller, STREAM_IDLE_MS)
+        },
         transformContext: async (messages) => {
           try {
-            return pruneContext(messages, contextBudget())
+            return pruneContext(messages, Math.floor(contextBudget() * contextScale))
           } catch {
             return messages
           }
@@ -223,6 +247,26 @@ export function setupAgent(
     saveMessages(getActiveSession().id, compactForStorage(agent.state.messages))
   }
 
+  /** Stop a running turn, so the run loop does not start a recovery. */
+  function stopRun(): void {
+    aborted = true
+    agent?.abort()
+  }
+
+  /**
+   * Remove the assistant turn that failed. Its text is incomplete and its tool
+   * calls never ran, so keeping it would make the next request invalid.
+   */
+  function dropFailedTurn(active: Agent): boolean {
+    const messages = active.state.messages
+    const last = messages[messages.length - 1]
+    if (!last || last.role !== 'assistant' || !last.errorMessage) return false
+    messages.pop()
+    // The retry continues from the last user message or tool result.
+    const tail = messages[messages.length - 1]
+    return tail !== undefined && (tail.role === 'user' || tail.role === 'toolResult')
+  }
+
   /** The active session, as the chat list should show it. */
   function current(): SessionView {
     const session = getActiveSession()
@@ -230,7 +274,7 @@ export function setupAgent(
   }
 
   function newSession(): SessionView {
-    agent?.abort()
+    stopRun()
     persistCurrent()
     const session = createSession()
     loadMessages([])
@@ -238,7 +282,7 @@ export function setupAgent(
   }
 
   function switchSession(id: string): SessionView {
-    agent?.abort()
+    stopRun()
     persistCurrent()
     const session = getSession(id)
     if (!session) throw new Error('会话不存在')
@@ -248,7 +292,7 @@ export function setupAgent(
   }
 
   function deleteSession(id: string): SessionView {
-    agent?.abort()
+    stopRun()
     persistCurrent()
     removeSession(id)
     const session = getActiveSession()
@@ -256,25 +300,67 @@ export function setupAgent(
     return { id: session.id, title: session.title, items: toChatItems(session.messages) }
   }
 
+  /**
+   * Run one user request and keep it alive. A failed request is retried on
+   * the same transcript - the failed turn is dropped and the agent continues -
+   * so a slow or dropped connection does not end the conversation.
+   */
+  async function runWithRecovery(text: string): Promise<void> {
+    const active = ensureAgent()
+    for (let attempt = 0; ; attempt++) {
+      try {
+        if (attempt === 0) await active.prompt(text)
+        else await active.continue()
+      } catch (error) {
+        emit({
+          type: 'run_end',
+          error: error instanceof Error ? error.message : String(error)
+        })
+        return
+      }
+      const failure = aborted ? undefined : active.state.errorMessage
+      if (!failure) {
+        contextScale = 1
+        persistCurrent()
+        emit({ type: 'run_end' })
+        return
+      }
+      const kind = classifyFailure(failure)
+      if (!isRecoverable(kind) || attempt >= MAX_RECOVERIES) {
+        // The failed turn is broken as well when recovery is not possible.
+        dropFailedTurn(active)
+        persistCurrent()
+        emit({ type: 'run_end', error: failure })
+        return
+      }
+      // Recover: drop the failed turn, shrink the context when it did not fit,
+      // and continue the same conversation.
+      if (!dropFailedTurn(active)) {
+        persistCurrent()
+        emit({ type: 'run_end', error: failure })
+        return
+      }
+      if (kind === 'context') contextScale = Math.max(0.35, contextScale * 0.5)
+      persistCurrent()
+      emit({
+        type: 'retry',
+        text: `${describeFailure(kind)}，正在自动恢复（第 ${attempt + 1}/${MAX_RECOVERIES} 次）…`
+      })
+      await new Promise((resolve) => setTimeout(resolve, backoffMs(attempt + 1)))
+      if (aborted) {
+        emit({ type: 'run_end' })
+        return
+      }
+    }
+  }
+
   return {
     async prompt(text: string): Promise<void> {
-      runEnded = false
-      try {
-        const active = ensureAgent()
-        await active.prompt(text)
-      } catch (error) {
-        if (!runEnded) {
-          runEnded = true
-          emit({
-            type: 'run_end',
-            error: error instanceof Error ? error.message : String(error)
-          })
-        }
-      }
+      aborted = false
+      await runWithRecovery(text)
     },
     abort(): void {
-      aborted = true
-      agent?.abort()
+      stopRun()
     },
     listSessions,
     current,
