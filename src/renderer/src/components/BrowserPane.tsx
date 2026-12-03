@@ -28,6 +28,12 @@ const EMPTY_STATE: BrowserState = {
 
 const BAR_VISIBLE_KEY = 'irpa-bookmarks-bar'
 
+/** Drop the IPC wrapper ("Error invoking remote method 'xxx': Error: ..."). */
+function errorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  return raw.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
+}
+
 export default function BrowserPane({ visible }: { visible: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<BrowserState>(EMPTY_STATE)
@@ -105,13 +111,7 @@ export default function BrowserPane({ visible }: { visible: boolean }) {
       setBanner(null)
       setState(await action())
     } catch (err) {
-      // Drop the IPC wrapper ("Error invoking remote method 'xxx': Error: ...")
-      // so the message reads like an ordinary browser error.
-      const message = (err instanceof Error ? err.message : String(err)).replace(
-        /^Error invoking remote method '[^']+': (?:Error: )?/,
-        ''
-      )
-      setBanner({ text: message, kind: 'error' })
+      setBanner({ text: errorMessage(err), kind: 'error' })
     }
   }
 
@@ -139,7 +139,7 @@ export default function BrowserPane({ visible }: { visible: boolean }) {
       const added = list[list.length - 1]
       setBanner({ text: `已收藏：${added?.title ?? state.url}`, kind: 'ok' })
     } catch (err) {
-      setBanner({ text: err instanceof Error ? err.message : String(err), kind: 'error' })
+      setBanner({ text: errorMessage(err), kind: 'error' })
     }
   }
 
@@ -147,15 +147,21 @@ export default function BrowserPane({ visible }: { visible: boolean }) {
     try {
       setBookmarks(await window.irpa.bookmarks.remove(id))
     } catch (err) {
-      setBanner({ text: err instanceof Error ? err.message : String(err), kind: 'error' })
+      setBanner({ text: errorMessage(err), kind: 'error' })
     }
   }
 
-  const renameBookmark = async (id: string, title: string): Promise<void> => {
+  const editBookmark = async (
+    id: string,
+    input: { title: string; url: string }
+  ): Promise<void> => {
     try {
-      setBookmarks(await window.irpa.bookmarks.rename(id, title))
+      setBookmarks(await window.irpa.bookmarks.edit(id, input))
+      setBanner({ text: '已保存修改', kind: 'ok' })
     } catch (err) {
-      setBanner({ text: err instanceof Error ? err.message : String(err), kind: 'error' })
+      setBanner({ text: errorMessage(err), kind: 'error' })
+      // The manager keeps the row open when the edit is refused.
+      throw err
     }
   }
 
@@ -287,7 +293,7 @@ export default function BrowserPane({ visible }: { visible: boolean }) {
             setManagerOpen(false)
             void run(() => window.irpa.browser.navigate(url))
           }}
-          onRename={(id, title) => void renameBookmark(id, title)}
+          onEdit={(id, input) => editBookmark(id, input)}
           onRemove={(id) => void removeBookmark(id)}
           onClose={() => setManagerOpen(false)}
         />

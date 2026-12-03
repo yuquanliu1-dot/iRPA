@@ -263,7 +263,30 @@ export class BrowserPane {
             document.documentElement ? document.documentElement.scrollWidth : 0,
             document.body ? document.body.scrollWidth : 0
           );
+          // Layout that sticks out of the viewport: a fixed-width wrapper
+          // clipped by an overflow:hidden ancestor is cut off on both sides,
+          // and scrollWidth does not report it.
+          let left = 0;
+          let right = iw;
           if (document.body) {
+            for (const el of document.body.querySelectorAll('*')) {
+              const r = el.getBoundingClientRect();
+              // Only layout-sized boxes (ignores carousels, inputs, badges).
+              if (r.width < iw * 0.8) continue;
+              if (r.right <= iw + 2 && r.left >= -2) continue;
+              // Fixed boxes do not take part in the layout width.
+              if (getComputedStyle(el).position === 'fixed') continue;
+              // Content in a horizontally scrollable area is meant to scroll.
+              let scrollable = false;
+              for (let p = el.parentElement; p; p = p.parentElement) {
+                const ox = getComputedStyle(p).overflowX;
+                if (ox === 'auto' || ox === 'scroll') { scrollable = true; break; }
+              }
+              if (scrollable) continue;
+              if (r.left < left) left = r.left;
+              if (r.right > right) right = r.right;
+            }
+            content = Math.max(content, right - left);
             for (const el of document.body.querySelectorAll('*')) {
               if (el.scrollWidth <= el.clientWidth + 2) continue;
               const s = getComputedStyle(el);

@@ -203,7 +203,7 @@ export interface IrpaApi {
     list(): Promise<Bookmark[]>
     add(input: { url: string; title?: string }): Promise<Bookmark[]>
     remove(id: string): Promise<Bookmark[]>
-    rename(id: string, title: string): Promise<Bookmark[]>
+    edit(id: string, input: { title?: string; url?: string }): Promise<Bookmark[]>
     onChange(callback: (bookmarks: Bookmark[]) => void): () => void
   }
 }

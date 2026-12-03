@@ -1,25 +1,26 @@
-import { useMemo, useRef, useState } from 'react'
-import { ExternalLink, FolderHeart, Trash2, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Check, ExternalLink, FolderHeart, Pencil, Trash2, X } from 'lucide-react'
 import type { Bookmark } from '../../../shared/types'
 import Button from './ui/Button'
 
 export default function BookmarkManager({
   bookmarks,
   onNavigate,
-  onRename,
+  onEdit,
   onRemove,
   onClose
 }: {
   bookmarks: Bookmark[]
   onNavigate: (url: string) => void
-  onRename: (id: string, title: string) => void
+  /** Saves the edit; rejects when the change is refused, so the row stays open. */
+  onEdit: (id: string, input: { title: string; url: string }) => Promise<void>
   onRemove: (id: string) => void
   onClose: () => void
 }) {
   const [query, setQuery] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
-  // The same edit can be committed twice (Enter, then the blur that follows).
-  const committedRef = useRef<string | null>(null)
+  const [draft, setDraft] = useState({ title: '', url: '' })
+  const [saving, setSaving] = useState(false)
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -32,17 +33,28 @@ export default function BookmarkManager({
     return matched.slice().sort((a, b) => b.createdAt - a.createdAt)
   }, [bookmarks, query])
 
-  const startEditing = (id: string): void => {
-    committedRef.current = null
-    setEditingId(id)
+  const startEditing = (bookmark: Bookmark): void => {
+    setEditingId(bookmark.id)
+    setDraft({ title: bookmark.title, url: bookmark.url })
   }
 
-  const commit = (bookmark: Bookmark, value: string): void => {
-    if (committedRef.current === bookmark.id) return
-    committedRef.current = bookmark.id
-    const title = value.trim()
-    if (title && title !== bookmark.title) onRename(bookmark.id, title)
-    setEditingId(null)
+  const save = async (): Promise<void> => {
+    if (!editingId) return
+    setSaving(true)
+    try {
+      await onEdit(editingId, { title: draft.title.trim(), url: draft.url.trim() })
+      setEditingId(null)
+    } catch {
+      // The browser pane shows the reason; keep the row open for a retry.
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Enter') void save()
+    if (event.key === 'Escape') setEditingId(null)
   }
 
   return (
@@ -76,64 +88,82 @@ export default function BookmarkManager({
             没有匹配「{query.trim()}」的收藏。
           </p>
         )}
-        {filtered.map((bookmark) => (
-          <div
-            key={bookmark.id}
-            className="group flex items-center gap-3 rounded-[var(--radius-md)] px-2 py-1.5 hover:bg-[var(--muted)]"
-          >
-            <div className="min-w-0 flex-1">
-              {editingId === bookmark.id ? (
-                <input
-                  className="input-base input-sm"
-                  autoFocus
-                  defaultValue={bookmark.title}
-                  onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing) return
-                    if (event.key === 'Enter') commit(bookmark, event.currentTarget.value)
-                    if (event.key === 'Escape') {
-                      committedRef.current = bookmark.id
-                      setEditingId(null)
-                    }
-                  }}
-                  onBlur={(event) => commit(bookmark, event.currentTarget.value)}
-                />
-              ) : (
+        {filtered.map((bookmark) =>
+          editingId === bookmark.id ? (
+            <div key={bookmark.id} className="flex items-center gap-2 px-2 py-1.5">
+              <input
+                className="input-base input-sm flex-1"
+                autoFocus
+                placeholder="名称"
+                value={draft.title}
+                onChange={(event) => setDraft((value) => ({ ...value, title: event.target.value }))}
+                onKeyDown={onKeyDown}
+              />
+              <input
+                className="input-base input-sm flex-[2] font-mono"
+                placeholder="网址"
+                value={draft.url}
+                spellCheck={false}
+                onChange={(event) => setDraft((value) => ({ ...value, url: event.target.value }))}
+                onKeyDown={onKeyDown}
+              />
+              <Button variant="ghost" size="icon" title="保存" disabled={saving} onClick={() => void save()}>
+                <Check size={13} />
+              </Button>
+              <Button variant="ghost" size="icon" title="取消" onClick={() => setEditingId(null)}>
+                <X size={13} />
+              </Button>
+            </div>
+          ) : (
+            <div
+              key={bookmark.id}
+              className="group flex items-center gap-3 rounded-[var(--radius-md)] px-2 py-1.5 hover:bg-[var(--muted)]"
+            >
+              <div className="min-w-0 flex-1">
                 <button
                   type="button"
-                  title="点击改名"
+                  title={bookmark.title}
                   className="block max-w-full truncate text-left text-[13px] font-medium"
-                  onClick={() => startEditing(bookmark.id)}
+                  onClick={() => onNavigate(bookmark.url)}
                 >
                   {bookmark.title}
                 </button>
-              )}
-              <button
-                type="button"
-                title={bookmark.url}
-                className="block max-w-full truncate font-mono text-[11px] text-[var(--muted-foreground)]"
+                <button
+                  type="button"
+                  title={bookmark.url}
+                  className="block max-w-full truncate font-mono text-[11px] text-[var(--muted-foreground)]"
+                  onClick={() => onNavigate(bookmark.url)}
+                >
+                  {bookmark.url}
+                </button>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                title="打开"
                 onClick={() => onNavigate(bookmark.url)}
               >
-                {bookmark.url}
-              </button>
+                <ExternalLink size={13} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                title="编辑"
+                onClick={() => startEditing(bookmark)}
+              >
+                <Pencil size={13} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                title="移除收藏"
+                onClick={() => onRemove(bookmark.id)}
+              >
+                <Trash2 size={13} />
+              </Button>
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              title="打开"
-              onClick={() => onNavigate(bookmark.url)}
-            >
-              <ExternalLink size={13} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              title="移除收藏"
-              onClick={() => onRemove(bookmark.id)}
-            >
-              <Trash2 size={13} />
-            </Button>
-          </div>
-        ))}
+          )
+        )}
       </div>
     </div>
   )

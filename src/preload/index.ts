@@ -44,7 +44,7 @@ const api: IrpaApi = {
     list: () => ipcRenderer.invoke('bookmark:list'),
     add: (input) => ipcRenderer.invoke('bookmark:add', input),
     remove: (id) => ipcRenderer.invoke('bookmark:remove', id),
-    rename: (id, title) => ipcRenderer.invoke('bookmark:rename', id, title),
+    edit: (id, input) => ipcRenderer.invoke('bookmark:edit', id, input),
     onChange: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, bookmarks: Bookmark[]): void => callback(bookmarks)
       ipcRenderer.on('bookmark:changed', listener)

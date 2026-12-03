@@ -94,14 +94,29 @@ export function removeBookmark(id: string): boolean {
   return true
 }
 
-export function renameBookmark(id: string, title: string): boolean {
-  const bookmark = load().bookmarks.find((item) => item.id === id)
-  const next = title.trim()
-  if (!bookmark || !next) return false
-  bookmark.title = next
+/**
+ * Change a bookmark's title and/or address. The address is checked the same
+ * way as when adding one, and it must not collide with another bookmark.
+ */
+export function editBookmark(id: string, input: { title?: string; url?: string }): Bookmark {
+  const store = load()
+  const bookmark = store.bookmarks.find((item) => item.id === id)
+  if (!bookmark) throw new Error('收藏不存在')
+  const nextTitle = input.title?.trim()
+  if (nextTitle !== undefined && !nextTitle) throw new Error('标题不能为空')
+  if (input.url !== undefined) {
+    const nextUrl = normalizeUrl(input.url)
+    if (!isBookmarkableUrl(nextUrl)) throw new Error('该网址不能收藏')
+    const clash = store.bookmarks.find(
+      (item) => item.id !== id && canonicalUrl(item.url) === canonicalUrl(nextUrl)
+    )
+    if (clash) throw new Error(`该网址已被收藏：${clash.title}`)
+    bookmark.url = nextUrl
+  }
+  if (nextTitle !== undefined) bookmark.title = nextTitle
   persist()
   notify()
-  return true
+  return bookmark
 }
 
 /** Watch the collection, so the UI follows changes made by the agent too. */

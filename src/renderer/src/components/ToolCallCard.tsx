@@ -13,6 +13,7 @@ import {
   Keyboard,
   Loader2,
   MousePointerClick,
+  Pencil,
   RefreshCw,
   ScanSearch,
   Star,
@@ -38,6 +39,7 @@ const ICONS: Record<string, LucideIcon> = {
   browser_reload: RefreshCw,
   browser_bookmark_add: Star,
   browser_bookmark_list: FolderHeart,
+  browser_bookmark_edit: Pencil,
   browser_bookmark_remove: BookmarkX
 }
 
@@ -64,6 +66,8 @@ function argsSummary(name: string, args: unknown): string {
       return String(value.url ?? '当前页面')
     case 'browser_bookmark_remove':
       return String(value.url ?? value.title ?? '')
+    case 'browser_bookmark_edit':
+      return [value.newTitle, value.newUrl].filter(Boolean).join(' → ')
     default:
       return ''
   }

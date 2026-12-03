@@ -5,9 +5,9 @@ import { setupAgent, type AgentRuntime } from './agent'
 import { BrowserPane } from './browser'
 import {
   addBookmark,
+  editBookmark,
   listBookmarks,
   removeBookmark,
-  renameBookmark,
   subscribe as subscribeBookmarks
 } from './bookmarkStore'
 import { getChannelById, getView, save, type ChannelWithKey } from './configStore'
@@ -18,6 +18,9 @@ import { PlaywrightBridge } from './pw'
 let mainWindow: BrowserWindow | null = null
 let browserPane: BrowserPane | null = null
 let agentRuntime: AgentRuntime | null = null
+// One bridge for the whole app: a second CDP connection would be a second
+// socket into the same browser.
+let playwrightBridge: PlaywrightBridge | null = null
 
 app.setName('iRPA')
 
@@ -95,8 +98,8 @@ function registerIpc(): void {
     removeBookmark(id)
     return listBookmarks()
   })
-  ipcMain.handle('bookmark:rename', (_event, id: string, title: string) => {
-    renameBookmark(id, title)
+  ipcMain.handle('bookmark:edit', (_event, id: string, input: { title?: string; url?: string }) => {
+    editBookmark(id, input)
     return listBookmarks()
   })
 }
@@ -120,7 +123,7 @@ function createWindow(): void {
   })
   mainWindow = win
 
-  const pw = new PlaywrightBridge(app.getPath('userData'), rendererUrl)
+  const pw = (playwrightBridge ??= new PlaywrightBridge(app.getPath('userData'), rendererUrl))
   browserPane = new BrowserPane(win, pw)
   // Registered before the agent, so a bookmark the agent adds reaches the UI.
   const unsubscribeBookmarks = subscribeBookmarks((bookmarks) => {
@@ -129,7 +132,6 @@ function createWindow(): void {
   agentRuntime = setupAgent(browserPane, (event) => {
     if (!win.isDestroyed()) win.webContents.send('agent:event', event)
   })
-  registerIpc()
   void pw.connect().catch((error) => {
     console.error('[iRPA] Playwright 连接失败:', error)
   })
@@ -151,6 +153,9 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  // The handlers live for the whole app, so they are registered once. A second
+  // window (macOS dock click) must not register them again.
+  registerIpc()
   createWindow()
 
   app.on('activate', () => {

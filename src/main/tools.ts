@@ -1,8 +1,9 @@
 import { Type, type TSchema } from '@mariozechner/pi-ai'
 import type { AgentTool } from '@mariozechner/pi-agent-core'
 import { canonicalUrl } from '../shared/types'
+import type { Bookmark } from '../shared/types'
 import { formatSnapshot, type BrowserPane } from './browser'
-import { addBookmark, listBookmarks, removeBookmark } from './bookmarkStore'
+import { addBookmark, editBookmark, listBookmarks, removeBookmark } from './bookmarkStore'
 
 export const TOOL_LABELS: Record<string, string> = {
   browser_snapshot: '页面快照',
@@ -21,7 +22,19 @@ export const TOOL_LABELS: Record<string, string> = {
   browser_reload: '刷新页面',
   browser_bookmark_add: '收藏网页',
   browser_bookmark_list: '查看收藏',
+  browser_bookmark_edit: '编辑收藏',
   browser_bookmark_remove: '移除收藏'
+}
+
+/** The bookmarks a url/title refers to: url matches exactly, title by substring. */
+function matchBookmarks(all: Bookmark[], url?: string, title?: string): Bookmark[] {
+  const byUrl = url ? canonicalUrl(url) : ''
+  const byTitle = title?.trim().toLowerCase() ?? ''
+  return all.filter((bookmark) => {
+    if (byUrl) return canonicalUrl(bookmark.url) === byUrl
+    if (byTitle) return bookmark.title.toLowerCase().includes(byTitle)
+    return false
+  })
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -351,13 +364,7 @@ export function createBrowserTools(browser: BrowserPane): AgentTool<any>[] {
       }),
       execute: async (_id, params) => {
         const all = listBookmarks()
-        const byUrl = params.url ? canonicalUrl(params.url) : ''
-        const byTitle = params.title?.trim().toLowerCase() ?? ''
-        const hits = all.filter((bookmark) => {
-          if (byUrl) return canonicalUrl(bookmark.url) === byUrl
-          if (byTitle) return bookmark.title.toLowerCase().includes(byTitle)
-          return false
-        })
+        const hits = matchBookmarks(all, params.url, params.title)
         if (hits.length === 0) {
           const current = all.map((bookmark) => `- ${bookmark.title} (${bookmark.url})`).join('\n')
           throw new Error(`没有找到匹配的收藏。当前收藏夹：\n${current || '(空)'}`)
@@ -369,6 +376,39 @@ export function createBrowserTools(browser: BrowserPane): AgentTool<any>[] {
         const hit = hits[0]!
         removeBookmark(hit.id)
         return textResult(`已移除收藏: ${hit.title}`, { url: hit.url })
+      }
+    }),
+    tool({
+      name: 'browser_bookmark_edit',
+      label: TOOL_LABELS.browser_bookmark_edit!,
+      description:
+        '修改一条收藏的名称或网址。先用 url（精确匹配）或 title（包含匹配）找到要改的那条收藏，再用 newTitle / newUrl 指定新内容；' +
+        '匹配到多条时会报错并列出候选，请改用 url 指定。新网址不能与已有收藏重复。',
+      parameters: Type.Object({
+        url: Type.Optional(Type.String({ description: '要修改的收藏（当前网址，精确匹配）' })),
+        title: Type.Optional(Type.String({ description: '要修改的收藏（当前名称，包含匹配）' })),
+        newTitle: Type.Optional(Type.String({ description: '新的收藏名称' })),
+        newUrl: Type.Optional(Type.String({ description: '新的网址' }))
+      }),
+      execute: async (_id, params) => {
+        const all = listBookmarks()
+        const hits = matchBookmarks(all, params.url, params.title)
+        if (hits.length === 0) {
+          const current = all.map((bookmark) => `- ${bookmark.title} (${bookmark.url})`).join('\n')
+          throw new Error(`没有找到匹配的收藏。当前收藏夹：\n${current || '(空)'}`)
+        }
+        if (hits.length > 1) {
+          const candidates = hits.map((bookmark) => `- ${bookmark.title} → ${bookmark.url}`).join('\n')
+          throw new Error(`匹配到 ${hits.length} 条收藏，无法确定改哪一条。请改用 url 指定：\n${candidates}`)
+        }
+        if (params.newTitle === undefined && params.newUrl === undefined) {
+          throw new Error('请提供 newTitle 或 newUrl，说明要改成什么')
+        }
+        const updated = editBookmark(hits[0]!.id, {
+          title: params.newTitle,
+          url: params.newUrl
+        })
+        return textResult(`已修改收藏: ${updated.title}\n${updated.url}`, { url: updated.url })
       }
     })
   ]
