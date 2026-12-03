@@ -3,6 +3,13 @@ import { join } from 'node:path'
 import type { LlmTestInput, LlmTestResult, Rect } from '../shared/types'
 import { setupAgent, type AgentRuntime } from './agent'
 import { BrowserPane } from './browser'
+import {
+  addBookmark,
+  listBookmarks,
+  removeBookmark,
+  renameBookmark,
+  subscribe as subscribeBookmarks
+} from './bookmarkStore'
 import { getChannelById, getView, save, type ChannelWithKey } from './configStore'
 import { getActiveSessionId } from './sessionStore'
 import { testChannel } from './llm'
@@ -77,6 +84,21 @@ function registerIpc(): void {
   ipcMain.handle('browser:fitWidth', () => browserPane!.fitWidth())
   ipcMain.on('browser:setMuted', (_event, muted: boolean) => browserPane?.setMuted(muted))
   ipcMain.handle('browser:getState', () => browserPane!.getState())
+  ipcMain.handle('browser:getViewState', () => browserPane!.getViewState())
+
+  ipcMain.handle('bookmark:list', () => listBookmarks())
+  ipcMain.handle('bookmark:add', (_event, input: { url: string; title?: string }) => {
+    addBookmark(input)
+    return listBookmarks()
+  })
+  ipcMain.handle('bookmark:remove', (_event, id: string) => {
+    removeBookmark(id)
+    return listBookmarks()
+  })
+  ipcMain.handle('bookmark:rename', (_event, id: string, title: string) => {
+    renameBookmark(id, title)
+    return listBookmarks()
+  })
 }
 
 function createWindow(): void {
@@ -100,6 +122,10 @@ function createWindow(): void {
 
   const pw = new PlaywrightBridge(app.getPath('userData'), rendererUrl)
   browserPane = new BrowserPane(win, pw)
+  // Registered before the agent, so a bookmark the agent adds reaches the UI.
+  const unsubscribeBookmarks = subscribeBookmarks((bookmarks) => {
+    if (!win.isDestroyed()) win.webContents.send('bookmark:changed', bookmarks)
+  })
   agentRuntime = setupAgent(browserPane, (event) => {
     if (!win.isDestroyed()) win.webContents.send('agent:event', event)
   })
@@ -110,6 +136,7 @@ function createWindow(): void {
 
   win.on('ready-to-show', () => win.show())
   win.on('closed', () => {
+    unsubscribeBookmarks()
     mainWindow = null
     browserPane = null
     agentRuntime = null

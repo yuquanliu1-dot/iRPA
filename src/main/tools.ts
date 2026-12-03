@@ -1,6 +1,8 @@
 import { Type, type TSchema } from '@mariozechner/pi-ai'
 import type { AgentTool } from '@mariozechner/pi-agent-core'
+import { canonicalUrl } from '../shared/types'
 import { formatSnapshot, type BrowserPane } from './browser'
+import { addBookmark, listBookmarks, removeBookmark } from './bookmarkStore'
 
 export const TOOL_LABELS: Record<string, string> = {
   browser_snapshot: '页面快照',
@@ -16,7 +18,10 @@ export const TOOL_LABELS: Record<string, string> = {
   browser_wait: '等待',
   browser_back: '后退',
   browser_forward: '前进',
-  browser_reload: '刷新页面'
+  browser_reload: '刷新页面',
+  browser_bookmark_add: '收藏网页',
+  browser_bookmark_list: '查看收藏',
+  browser_bookmark_remove: '移除收藏'
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -300,6 +305,70 @@ export function createBrowserTools(browser: BrowserPane): AgentTool<any>[] {
       execute: async () => {
         const state = await browser.reload()
         return textResult(`页面已刷新: ${state.url}`, { url: state.url })
+      }
+    }),
+    tool({
+      name: 'browser_bookmark_add',
+      label: TOOL_LABELS.browser_bookmark_add!,
+      description:
+        '把一个网址收藏到收藏夹。url 省略时收藏当前页面，title 省略时用页面标题（没有标题则用域名）。' +
+        '同一个网址不会重复收藏。',
+      parameters: Type.Object({
+        url: Type.Optional(Type.String({ description: '要收藏的网址；省略则收藏当前页面' })),
+        title: Type.Optional(Type.String({ description: '收藏名称；省略则用页面标题' }))
+      }),
+      execute: async (_id, params) => {
+        const target = params.url?.trim() || browser.getState().url
+        if (!target) throw new Error('当前没有可收藏的页面')
+        const title = params.title?.trim() || browser.getState().title
+        const bookmark = addBookmark({ url: target, title: title || undefined })
+        return textResult(`已收藏: ${bookmark.title}\n${bookmark.url}`, {
+          id: bookmark.id,
+          url: bookmark.url
+        })
+      }
+    }),
+    tool({
+      name: 'browser_bookmark_list',
+      label: TOOL_LABELS.browser_bookmark_list!,
+      description: '列出收藏夹里的全部收藏。',
+      parameters: Type.Object({}),
+      execute: async () => {
+        const all = listBookmarks()
+        if (all.length === 0) return textResult('收藏夹是空的。', { count: 0 })
+        const lines = all.map((bookmark, index) => `${index + 1}. ${bookmark.title}\n   ${bookmark.url}`)
+        return textResult(lines.join('\n'), { count: all.length })
+      }
+    }),
+    tool({
+      name: 'browser_bookmark_remove',
+      label: TOOL_LABELS.browser_bookmark_remove!,
+      description:
+        '从收藏夹移除一条收藏。用 url 精确匹配，或用 title 做包含匹配。匹配到多条时会报错并列出候选，请改用 url 指定。',
+      parameters: Type.Object({
+        url: Type.Optional(Type.String({ description: '要移除的网址' })),
+        title: Type.Optional(Type.String({ description: '要移除的收藏名称（包含匹配）' }))
+      }),
+      execute: async (_id, params) => {
+        const all = listBookmarks()
+        const byUrl = params.url ? canonicalUrl(params.url) : ''
+        const byTitle = params.title?.trim().toLowerCase() ?? ''
+        const hits = all.filter((bookmark) => {
+          if (byUrl) return canonicalUrl(bookmark.url) === byUrl
+          if (byTitle) return bookmark.title.toLowerCase().includes(byTitle)
+          return false
+        })
+        if (hits.length === 0) {
+          const current = all.map((bookmark) => `- ${bookmark.title} (${bookmark.url})`).join('\n')
+          throw new Error(`没有找到匹配的收藏。当前收藏夹：\n${current || '(空)'}`)
+        }
+        if (hits.length > 1) {
+          const candidates = hits.map((bookmark) => `- ${bookmark.title} → ${bookmark.url}`).join('\n')
+          throw new Error(`匹配到 ${hits.length} 条收藏，无法确定删哪一条。请改用 url 指定：\n${candidates}`)
+        }
+        const hit = hits[0]!
+        removeBookmark(hit.id)
+        return textResult(`已移除收藏: ${hit.title}`, { url: hit.url })
       }
     })
   ]

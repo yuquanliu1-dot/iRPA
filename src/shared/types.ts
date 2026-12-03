@@ -73,6 +73,46 @@ export interface BrowserState {
   muted: boolean
 }
 
+/** One saved address. */
+export interface Bookmark {
+  id: string
+  title: string
+  url: string
+  createdAt: number
+}
+
+/** Schemes a bookmark may point at. about:/data:/javascript: are excluded. */
+const BOOKMARKABLE_SCHEMES = new Set(['http:', 'https:', 'file:'])
+
+export function isBookmarkableUrl(url: string): boolean {
+  const trimmed = url.trim()
+  if (!trimmed || trimmed === 'about:blank') return false
+  try {
+    return BOOKMARKABLE_SCHEMES.has(new URL(trimmed).protocol)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The identity of a bookmark URL: scheme and host lowercased, the default port
+ * dropped and the root path removed. Path and query stay verbatim, so /a and
+ * /a/ remain different addresses.
+ */
+export function canonicalUrl(url: string): string {
+  try {
+    const parsed = new URL(url.trim())
+    const scheme = parsed.protocol.toLowerCase()
+    const host = parsed.host.toLowerCase()
+    const defaultPort = (scheme === 'http:' && parsed.port === '80') || (scheme === 'https:' && parsed.port === '443')
+    const port = defaultPort ? '' : parsed.port
+    const path = parsed.pathname === '/' ? '' : parsed.pathname
+    return `${scheme}//${host}${port ? `:${port}` : ''}${path}${parsed.search}${parsed.hash}`
+  } catch {
+    return url.trim()
+  }
+}
+
 export interface Rect {
   x: number
   y: number
@@ -156,5 +196,14 @@ export interface IrpaApi {
     setMuted(muted: boolean): void
     getState(): Promise<BrowserState>
     onState(callback: (state: BrowserState) => void): () => void
+    /** Visibility and bounds of the native view, for diagnostics. */
+    getViewState(): Promise<{ visible: boolean; bounds: Rect }>
+  }
+  bookmarks: {
+    list(): Promise<Bookmark[]>
+    add(input: { url: string; title?: string }): Promise<Bookmark[]>
+    remove(id: string): Promise<Bookmark[]>
+    rename(id: string, title: string): Promise<Bookmark[]>
+    onChange(callback: (bookmarks: Bookmark[]) => void): () => void
   }
 }

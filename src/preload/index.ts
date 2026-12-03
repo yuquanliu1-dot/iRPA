@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AgentUiEvent, BrowserState, IrpaApi } from '../shared/types'
+import type { AgentUiEvent, Bookmark, BrowserState, IrpaApi } from '../shared/types'
 
 const api: IrpaApi = {
   config: {
@@ -37,6 +37,18 @@ const api: IrpaApi = {
       const listener = (_event: Electron.IpcRendererEvent, state: BrowserState): void => callback(state)
       ipcRenderer.on('browser:state', listener)
       return () => ipcRenderer.removeListener('browser:state', listener)
+    },
+    getViewState: () => ipcRenderer.invoke('browser:getViewState')
+  },
+  bookmarks: {
+    list: () => ipcRenderer.invoke('bookmark:list'),
+    add: (input) => ipcRenderer.invoke('bookmark:add', input),
+    remove: (id) => ipcRenderer.invoke('bookmark:remove', id),
+    rename: (id, title) => ipcRenderer.invoke('bookmark:rename', id, title),
+    onChange: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, bookmarks: Bookmark[]): void => callback(bookmarks)
+      ipcRenderer.on('bookmark:changed', listener)
+      return () => ipcRenderer.removeListener('bookmark:changed', listener)
     }
   }
 }

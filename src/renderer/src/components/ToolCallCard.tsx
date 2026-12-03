@@ -3,16 +3,19 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  BookmarkX,
   Camera,
   Check,
   Clock,
   FileText,
+  FolderHeart,
   Globe,
   Keyboard,
   Loader2,
   MousePointerClick,
   RefreshCw,
   ScanSearch,
+  Star,
   Type,
   X
 } from 'lucide-react'
@@ -32,7 +35,10 @@ const ICONS: Record<string, LucideIcon> = {
   browser_wait: Clock,
   browser_back: ArrowLeft,
   browser_forward: ArrowRight,
-  browser_reload: RefreshCw
+  browser_reload: RefreshCw,
+  browser_bookmark_add: Star,
+  browser_bookmark_list: FolderHeart,
+  browser_bookmark_remove: BookmarkX
 }
 
 function argsSummary(name: string, args: unknown): string {
@@ -54,6 +60,10 @@ function argsSummary(name: string, args: unknown): string {
       return value.selector ? String(value.selector) : '整页文本'
     case 'browser_wait':
       return value.text ? `等待文本「${String(value.text)}」` : `等待 ${value.ms ?? 1000}ms`
+    case 'browser_bookmark_add':
+      return String(value.url ?? '当前页面')
+    case 'browser_bookmark_remove':
+      return String(value.url ?? value.title ?? '')
     default:
       return ''
   }

@@ -121,6 +121,11 @@ export class BrowserPane {
     this.pushState()
   }
 
+  /** The native view's visibility and bounds, for diagnostics. */
+  getViewState(): { visible: boolean; bounds: Rect } {
+    return { visible: this.visible, bounds: { ...this.bounds } }
+  }
+
   setBounds(rect: Rect): void {
     const [winWidth, winHeight] = this.win.getContentSize()
     this.bounds = {
