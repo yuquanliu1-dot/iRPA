@@ -86,6 +86,7 @@ export default function ChatPanel({
         onSend={send}
         onStop={stop}
         onOpenSettings={onOpenSettings}
+        onNewSession={() => void newSession()}
       />
     </div>
   )
