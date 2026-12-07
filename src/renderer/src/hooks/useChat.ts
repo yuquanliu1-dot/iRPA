@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AgentUiEvent, ChatItem, SessionSummary } from '../../../shared/types'
+import type { AgentUiEvent, ChatItem, EngineCommand, SessionSummary } from '../../../shared/types'
 
 /** Retry notices are a live status line, not transcript content. */
 function withoutNotice(items: ChatItem[]): ChatItem[] {
@@ -80,7 +80,8 @@ export function useChat(): {
   running: boolean
   sessions: SessionSummary[]
   activeSessionId: string
-  send: (text: string) => void
+  commands: EngineCommand[]
+  submit: (text: string) => void
   stop: () => void
   newSession: () => Promise<void>
   switchSession: (id: string) => Promise<void>
@@ -90,6 +91,7 @@ export function useChat(): {
   const [running, setRunning] = useState(false)
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [activeSessionId, setActiveSessionId] = useState('')
+  const [commands, setCommands] = useState<EngineCommand[]>([])
 
   const refreshSessions = async (): Promise<void> => {
     const view = await window.irpa.sessions.list()
@@ -101,6 +103,7 @@ export function useChat(): {
     // Restore the transcript of the session that was open when the app started.
     void window.irpa.sessions.current().then((view) => setItems(view.items))
     void refreshSessions()
+    void window.irpa.agent.commands().then(setCommands)
     const unsubscribe = window.irpa.agent.onEvent((event) => {
       if (event.type === 'run_start') setRunning(true)
       if (event.type === 'run_end') {
@@ -123,6 +126,43 @@ export function useChat(): {
   const stop = (): void => {
     window.irpa.agent.abort()
     setRunning(false)
+  }
+
+  /**
+   * What the user sent. A command the engine knows is run by the engine; every
+   * other text goes to the model.
+   */
+  const submit = (text: string): void => {
+    const trimmed = text.trim()
+    if (!trimmed || running) return
+    const command = commands.find((item) => item.name === trimmed.toLowerCase())
+    if (!command) {
+      send(trimmed)
+      return
+    }
+    setRunning(true)
+    void window.irpa.agent
+      .command(command.name)
+      .then(async (result) => {
+        // The command changed the transcript, so it is read back from the
+        // engine instead of being patched up in the renderer.
+        const view = await window.irpa.sessions.current()
+        setItems([
+          ...view.items,
+          { kind: 'command', id: crypto.randomUUID(), text: result.message }
+        ])
+      })
+      .catch((error: unknown) => {
+        setItems((prev) => [
+          ...prev,
+          {
+            kind: 'command',
+            id: crypto.randomUUID(),
+            text: `命令失败：${error instanceof Error ? error.message : String(error)}`
+          }
+        ])
+      })
+      .finally(() => setRunning(false))
   }
 
   const newSession = async (): Promise<void> => {
@@ -163,7 +203,8 @@ export function useChat(): {
     running,
     sessions,
     activeSessionId,
-    send,
+    commands,
+    submit,
     stop,
     newSession,
     switchSession,

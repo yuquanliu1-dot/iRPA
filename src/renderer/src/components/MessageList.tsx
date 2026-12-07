@@ -86,6 +86,19 @@ export default function MessageList({
                 </div>
               )
             }
+            if (item.kind === 'command') {
+              return (
+                <div
+                  key={item.id}
+                  className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--muted)] px-3 py-2 text-[12px] leading-5 whitespace-pre-wrap text-[var(--muted-foreground)]"
+                >
+                  {item.title && (
+                    <div className="mb-1 font-medium text-[var(--foreground)]">{item.title}</div>
+                  )}
+                  {item.text}
+                </div>
+              )
+            }
             return (
               <div
                 key={item.id}

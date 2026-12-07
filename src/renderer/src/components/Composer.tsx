@@ -1,36 +1,25 @@
 import { useRef, useState } from 'react'
 import { Send, Square } from 'lucide-react'
+import type { EngineCommand } from '../../../shared/types'
 import Button from './ui/Button'
-
-/** A command the composer handles itself; anything else goes to the agent. */
-export interface SlashCommand {
-  name: string
-  description: string
-}
-
-export const SLASH_COMMANDS: SlashCommand[] = [
-  { name: '/new', description: '新建会话' },
-  { name: '/settings', description: '打开设置' },
-  { name: '/stop', description: '停止当前运行' }
-]
 
 export default function Composer({
   running,
   configured,
-  onSend,
+  commands,
+  onSubmit,
   onStop,
-  onOpenSettings,
-  onNewSession
+  onOpenSettings
 }: {
   running: boolean
   configured: boolean
-  onSend: (text: string) => void
+  commands: EngineCommand[]
+  onSubmit: (text: string) => void
   onStop: () => void
   onOpenSettings: () => void
-  onNewSession: () => void
 }) {
   const [text, setText] = useState('')
-  const [menu, setMenu] = useState<{ items: SlashCommand[]; index: number } | null>(null)
+  const [menu, setMenu] = useState<{ items: EngineCommand[]; index: number } | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const caretRef = useRef(0)
 
@@ -49,41 +38,30 @@ export default function Composer({
       setMenu(null)
       return
     }
-    const items = SLASH_COMMANDS.filter((command) => command.name.startsWith(word.toLowerCase()))
+    const items = commands.filter((command) => command.name.startsWith(word.toLowerCase()))
     setMenu(items.length ? { items, index: 0 } : null)
-  }
-
-  const runCommand = (command: SlashCommand): void => {
-    if (command.name === '/new') onNewSession()
-    if (command.name === '/settings') onOpenSettings()
-    if (command.name === '/stop') onStop()
   }
 
   const submit = (): void => {
     if (running) return
     const value = text.trim()
     if (!value) return
-    const command = SLASH_COMMANDS.find((item) => item.name === value)
-    if (command) {
-      runCommand(command)
-    } else {
-      onSend(value)
-    }
+    onSubmit(value)
     setText('')
     setMenu(null)
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
   }
 
   /** Put the command into the input, keeping what was typed around it. */
-  const accept = (command: SlashCommand): void => {
+  const accept = (command: EngineCommand): void => {
     const el = textareaRef.current
     const caret = caretRef.current
     const before = text.slice(0, caret)
     const start = Math.max(before.lastIndexOf(' '), before.lastIndexOf('\n')) + 1
-    const next = `${text.slice(0, start)}${command.name} ${text.slice(caret)}`
+    const next = `${text.slice(0, start)}${command.name}${text.slice(caret)}`
     setText(next)
     setMenu(null)
-    const position = start + command.name.length + 1
+    const position = start + command.name.length
     requestAnimationFrame(() => {
       el?.focus()
       el?.setSelectionRange(position, position)
@@ -104,7 +82,12 @@ export default function Composer({
       }
       if (event.key === 'Enter' || event.key === 'Tab') {
         event.preventDefault()
-        accept(menu.items[menu.index])
+        const word = trigger(text, caretRef.current)
+        const exact = word ? commands.find((command) => command.name === word.toLowerCase()) : undefined
+        // A command that is already spelled out runs right away; a partial one
+        // is completed first, so the user can check it before sending.
+        if (event.key === 'Enter' && exact) submit()
+        else accept(menu.items[menu.index])
         return
       }
       if (event.key === 'Escape') {

@@ -1,11 +1,12 @@
 import { Agent } from '@mariozechner/pi-agent-core'
 import type { AgentEvent, AgentMessage } from '@mariozechner/pi-agent-core'
-import { streamSimple } from '@mariozechner/pi-ai'
+import { complete, streamSimple } from '@mariozechner/pi-ai'
 import type { Message, TextContent } from '@mariozechner/pi-ai'
 import type { AgentUiEvent, ChatItem, SessionSummary, SessionView } from '../shared/types'
 import type { BrowserPane } from './browser'
+import { COMPACT_MARKER, ENGINE_COMMANDS } from './commands'
 import { getActiveChannel } from './configStore'
-import { compactForStorage, pruneContext } from './context'
+import { compactForStorage, pruneContext, transcriptDigest } from './context'
 import { buildModel } from './llm'
 import { backoffMs, classifyFailure, describeFailure, guardStream, isRecoverable, STREAM_IDLE_MS } from './recovery'
 import {
@@ -58,6 +59,44 @@ function summarizeToolResult(result: unknown): string {
   return hasImage ? '已返回截图' : '完成'
 }
 
+/**
+ * Ask the model for a summary of the transcript. This is what /compact replaces
+ * the context with, so the summary has to keep the goal, the steps that were
+ * done and the state the page is in.
+ */
+async function summarizeTranscript(source: string): Promise<string> {
+  const channel = getActiveChannel()
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 60_000)
+  try {
+    const result = await complete(
+      buildModel(channel),
+      {
+        messages: [
+          {
+            role: 'user',
+            content:
+              '把下面的对话记录压缩成一段摘要，保留：用户的目标、已经完成的关键步骤、当前页面处于什么状态、接下来还需要做什么。' +
+              '直接给摘要正文，不要解释。\n\n' +
+              source,
+            timestamp: Date.now()
+          }
+        ]
+      },
+      { apiKey: channel.apiKey, signal: controller.signal, maxTokens: 2000 } as any
+    )
+    const text = result.content
+      .filter((block): block is TextContent => block.type === 'text')
+      .map((block) => block.text)
+      .join('')
+      .trim()
+    if (!text) throw new Error('摘要为空')
+    return text
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Rebuild the transcript of a stored session for the message list. */
 function toChatItems(messages: AgentMessage[]): ChatItem[] {
   const items: ChatItem[] = []
@@ -71,7 +110,14 @@ function toChatItems(messages: AgentMessage[]): ChatItem[] {
               .filter((block): block is TextContent => block.type === 'text')
               .map((block) => block.text)
               .join('\n')
-      if (text.trim()) items.push({ kind: 'user', id: `m${index++}`, text })
+      if (text.startsWith(COMPACT_MARKER)) {
+        items.push({
+          kind: 'command',
+          id: `m${index++}`,
+          title: '上下文压缩摘要',
+          text: text.slice(COMPACT_MARKER.length).trim()
+        })
+      } else if (text.trim()) items.push({ kind: 'user', id: `m${index++}`, text })
     } else if (message.role === 'assistant') {
       const text = message.content
         .filter((block): block is TextContent => block.type === 'text')
@@ -130,6 +176,7 @@ export interface AgentRuntime {
   newSession(): SessionView
   switchSession(id: string): SessionView
   deleteSession(id: string): SessionView
+  command(name: string): Promise<{ message: string }>
 }
 
 export function setupAgent(
@@ -355,6 +402,40 @@ export function setupAgent(
     }
   }
 
+  /**
+   * Run one of the engine commands. The model never sees them: the engine does
+   * the work itself and reports what it did.
+   */
+  async function command(name: string): Promise<{ message: string }> {
+    switch (name) {
+      case '/help':
+        return {
+          message: ENGINE_COMMANDS.map((item) => `${item.name}  ${item.description}`).join('\n')
+        }
+      case '/clear':
+        stopRun()
+        contextScale = 1
+        loadMessages([])
+        saveMessages(getActiveSession().id, [])
+        return { message: '上下文已清空，可以重新开始了。' }
+      case '/compact': {
+        stopRun()
+        const source = transcriptDigest(agent?.state.messages ?? getActiveSession().messages)
+        if (!source.trim()) return { message: '当前对话还是空的，无需压缩。' }
+        const summary = await summarizeTranscript(source)
+        const messages: AgentMessage[] = [
+          { role: 'user', content: `${COMPACT_MARKER}\n${summary}`, timestamp: Date.now() }
+        ]
+        contextScale = 1
+        loadMessages(messages)
+        saveMessages(getActiveSession().id, messages)
+        return { message: `上下文已压缩为摘要（${summary.length} 字）。` }
+      }
+      default:
+        throw new Error(`未知命令：${name}`)
+    }
+  }
+
   return {
     async prompt(text: string): Promise<void> {
       aborted = false
@@ -367,6 +448,7 @@ export function setupAgent(
     current,
     newSession,
     switchSession,
-    deleteSession
+    deleteSession,
+    command
   }
 }

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { LlmTestInput, LlmTestResult, Rect } from '../shared/types'
 import { setupAgent, type AgentRuntime } from './agent'
 import { BrowserPane } from './browser'
+import { ENGINE_COMMANDS } from './commands'
 import {
   addBookmark,
   editBookmark,
@@ -68,6 +69,11 @@ function registerIpc(): void {
     await agentRuntime.prompt(text)
   })
   ipcMain.on('agent:abort', () => agentRuntime?.abort())
+  ipcMain.handle('agent:commands', () => ENGINE_COMMANDS)
+  ipcMain.handle('agent:command', async (_event, name: string) => {
+    if (!agentRuntime) throw new Error('Agent 未初始化')
+    return agentRuntime.command(name)
+  })
 
   ipcMain.handle('session:list', () => ({
     activeId: getActiveSessionId(),

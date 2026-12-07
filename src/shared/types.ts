@@ -122,6 +122,12 @@ export interface Rect {
   height: number
 }
 
+/** A command the engine handles itself; everything else is sent to the model. */
+export interface EngineCommand {
+  name: string
+  description: string
+}
+
 export type AgentUiEvent =
   | { type: 'run_start' }
   | { type: 'assistant_delta'; delta: string }
@@ -137,6 +143,8 @@ export type ChatItem =
   | { kind: 'user'; id: string; text: string }
   | { kind: 'assistant'; id: string; text: string; streaming: boolean; error?: boolean }
   | { kind: 'notice'; id: string; text: string }
+  /** Output of an engine command, e.g. /help or a compacted summary. */
+  | { kind: 'command'; id: string; text: string; title?: string }
   | {
       kind: 'tool'
       id: string
@@ -179,6 +187,10 @@ export interface IrpaApi {
     prompt(text: string): Promise<void>
     abort(): void
     onEvent(callback: (event: AgentUiEvent) => void): () => void
+    /** The commands the engine runs itself. */
+    commands(): Promise<EngineCommand[]>
+    /** Run one of them; the message is what the chat shows. */
+    command(name: string): Promise<{ message: string }>
   }
   sessions: {
     list(): Promise<SessionListView>

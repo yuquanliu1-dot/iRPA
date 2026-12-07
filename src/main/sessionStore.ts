@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentMessage } from '@mariozechner/pi-agent-core'
 import type { SessionSummary } from '../shared/types'
+import { COMPACT_MARKER } from './commands'
 
 /** One conversation: its transcript plus the metadata the history list shows. */
 export interface StoredSession {
@@ -62,11 +63,14 @@ function deriveTitle(messages: AgentMessage[]): string {
             .filter((block) => block.type === 'text')
             .map((block) => block.text)
             .join(' ')
+    // A compacted summary is not the task the session is about, so the
+    // session keeps the title it already has.
+    if (text.startsWith(COMPACT_MARKER)) return ''
     const trimmed = text.replace(/\s+/g, ' ').trim()
     if (trimmed) return trimmed.length > TITLE_LIMIT ? `${trimmed.slice(0, TITLE_LIMIT)}…` : trimmed
     break
   }
-  return '新对话'
+  return ''
 }
 
 export function listSessions(): SessionSummary[] {
@@ -132,7 +136,8 @@ export function saveMessages(id: string, messages: AgentMessage[]): void {
   if (!session) return
   session.messages = messages
   session.updatedAt = Date.now()
-  session.title = deriveTitle(messages)
+  // A cleared or compacted transcript keeps the title the session already had.
+  session.title = deriveTitle(messages) || session.title
   persist()
 }
 

@@ -26,7 +26,8 @@ export default function ChatPanel({
     running,
     sessions,
     activeSessionId,
-    send,
+    commands,
+    submit,
     stop,
     newSession,
     switchSession,
@@ -79,14 +80,14 @@ export default function ChatPanel({
           </Button>
         </div>
       </header>
-      <MessageList items={items} running={running} onSend={send} />
+      <MessageList items={items} running={running} onSend={submit} />
       <Composer
         running={running}
         configured={configured}
-        onSend={send}
+        commands={commands}
+        onSubmit={submit}
         onStop={stop}
         onOpenSettings={onOpenSettings}
-        onNewSession={() => void newSession()}
       />
     </div>
   )

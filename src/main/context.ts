@@ -1,5 +1,11 @@
 import type { AgentMessage } from '@mariozechner/pi-agent-core'
-import type { AssistantMessage, ImageContent, TextContent, ToolResultMessage } from '@mariozechner/pi-ai'
+import type {
+  AssistantMessage,
+  ImageContent,
+  TextContent,
+  ToolCall,
+  ToolResultMessage
+} from '@mariozechner/pi-ai'
 
 // Keeps the transcript inside the model's context window while a long task loops.
 //
@@ -22,6 +28,8 @@ const STORAGE_TEXT_LIMIT = 1200
 const ASSISTANT_TEXT_LIMIT = 200
 /** Most recent messages that stay verbatim unless the budget demands otherwise. */
 const KEEP_TAIL = 10
+/** Characters kept from one tool result in the digest. */
+const DIGEST_TOOL_LIMIT = 400
 /** Rough conversion, deliberately on the pessimistic side for base64 payloads. */
 const CHARS_PER_TOKEN = 4
 
@@ -124,6 +132,50 @@ export function compactForStorage(messages: AgentMessage[]): AgentMessage[] {
   return messages.map((message) =>
     message.role === 'toolResult' ? compactToolResult(message, STORAGE_TEXT_LIMIT) : message
   )
+}
+
+/**
+ * The transcript as plain text, for the summarizer behind /compact.
+ * Screenshots are dropped and long tool output is shortened, so the digest
+ * stays cheap to send.
+ */
+export function transcriptDigest(messages: AgentMessage[]): string {
+  const lines: string[] = []
+  for (const message of messages) {
+    if (message.role === 'user') {
+      const text =
+        typeof message.content === 'string'
+          ? message.content
+          : message.content
+              .filter((block): block is TextContent => block.type === 'text')
+              .map((block) => block.text)
+              .join('\n')
+      if (text.trim()) lines.push(`用户: ${text.trim()}`)
+    } else if (message.role === 'assistant') {
+      const text = message.content
+        .filter((block): block is TextContent => block.type === 'text')
+        .map((block) => block.text)
+        .join('')
+        .trim()
+      if (text) lines.push(`助手: ${text}`)
+      const calls = message.content.filter(
+        (block): block is ToolCall => block.type === 'toolCall'
+      )
+      if (calls.length > 0) {
+        lines.push(`助手调用工具: ${calls.map((block) => block.name).join('、')}`)
+      }
+    } else {
+      const text = message.content
+        .filter((block): block is TextContent => block.type === 'text')
+        .map((block) => block.text)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, DIGEST_TOOL_LIMIT)
+      lines.push(`工具 ${message.toolName}: ${text}`)
+    }
+  }
+  return lines.join('\n')
 }
 
 /**

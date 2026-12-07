@@ -10,6 +10,8 @@ const api: IrpaApi = {
   agent: {
     prompt: (text) => ipcRenderer.invoke('agent:prompt', text),
     abort: () => ipcRenderer.send('agent:abort'),
+    commands: () => ipcRenderer.invoke('agent:commands'),
+    command: (name) => ipcRenderer.invoke('agent:command', name),
     onEvent: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, event: AgentUiEvent): void => callback(event)
       ipcRenderer.on('agent:event', listener)
