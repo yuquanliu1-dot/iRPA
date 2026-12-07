@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react'
 import type { AgentUiEvent, ChatItem, SessionSummary } from '../../../shared/types'
 
+/** Retry notices are a live status line, not transcript content. */
+function withoutNotice(items: ChatItem[]): ChatItem[] {
+  let end = items.length
+  while (end > 0 && items[end - 1].kind === 'notice') end--
+  return end === items.length ? items : items.slice(0, end)
+}
+
 function applyEvent(items: ChatItem[], event: AgentUiEvent): ChatItem[] {
   switch (event.type) {
     case 'assistant_delta': {
+      // Progress means the retry got through: the status line goes away.
+      items = withoutNotice(items)
       const last = items[items.length - 1]
       if (last && last.kind === 'assistant' && last.streaming) {
         return [...items.slice(0, -1), { ...last, text: last.text + event.delta }]
@@ -19,7 +28,7 @@ function applyEvent(items: ChatItem[], event: AgentUiEvent): ChatItem[] {
     }
     case 'tool_start':
       return [
-        ...items,
+        ...withoutNotice(items),
         {
           kind: 'tool',
           id: event.id,
@@ -30,19 +39,20 @@ function applyEvent(items: ChatItem[], event: AgentUiEvent): ChatItem[] {
         }
       ]
     case 'tool_end':
-      return items.map((item) =>
+      return withoutNotice(items).map((item) =>
         item.kind === 'tool' && item.id === event.id
           ? { ...item, status: event.isError ? 'error' : 'done', summary: event.summary }
           : item
       )
     case 'retry': {
-      // The failed turn is dropped from the transcript, so its partial answer
-      // must go from the chat as well.
-      const kept = items[items.length - 1]?.kind === 'assistant' ? items.slice(0, -1) : items
-      return [...kept, { kind: 'notice', id: crypto.randomUUID(), text: event.text }]
+      // One status line, updated in place: the failed turn is dropped from
+      // the transcript, so its partial answer goes as well.
+      const kept = withoutNotice(items)
+      const trimmed = kept[kept.length - 1]?.kind === 'assistant' ? kept.slice(0, -1) : kept
+      return [...trimmed, { kind: 'notice', id: crypto.randomUUID(), text: event.text }]
     }
     case 'run_end': {
-      const settled = items.map((item) =>
+      const settled = withoutNotice(items).map((item) =>
         item.kind === 'tool' && item.status === 'running'
           ? { ...item, status: event.error ? ('error' as const) : ('done' as const) }
           : item.kind === 'assistant' && item.streaming
