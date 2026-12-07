@@ -60,9 +60,6 @@ export default function ChatPanel({
           </span>
         )}
         <div className="ml-auto flex items-center gap-0.5">
-          <Button variant="ghost" size="icon" title="隐藏对话框" onClick={onHide}>
-            <PanelLeftClose size={14} />
-          </Button>
           <SessionMenu
             sessions={sessions}
             activeId={activeSessionId}
@@ -76,6 +73,9 @@ export default function ChatPanel({
           </Button>
           <Button variant="ghost" size="icon" title="设置" onClick={onOpenSettings}>
             <Settings2 size={14} />
+          </Button>
+          <Button variant="ghost" size="icon" title="隐藏对话框" onClick={onHide}>
+            <PanelLeftClose size={14} />
           </Button>
         </div>
       </header>
