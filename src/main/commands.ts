@@ -7,8 +7,7 @@ import type { EngineCommand } from '../shared/types'
  */
 export const ENGINE_COMMANDS: EngineCommand[] = [
   { name: '/clear', description: '清空当前会话的上下文，从头开始' },
-  { name: '/compact', description: '把当前对话压缩成一段摘要，保留要点' },
-  { name: '/help', description: '查看可用命令' }
+  { name: '/compact', description: '把当前对话压缩成一段摘要，保留要点' }
 ]
 
 /**

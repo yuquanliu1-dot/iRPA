@@ -4,7 +4,7 @@ import { complete, streamSimple } from '@mariozechner/pi-ai'
 import type { Message, TextContent } from '@mariozechner/pi-ai'
 import type { AgentUiEvent, ChatItem, SessionSummary, SessionView } from '../shared/types'
 import type { BrowserPane } from './browser'
-import { COMPACT_MARKER, ENGINE_COMMANDS } from './commands'
+import { COMPACT_MARKER } from './commands'
 import { getActiveChannel } from './configStore'
 import { compactForStorage, pruneContext, transcriptDigest } from './context'
 import { buildModel } from './llm'
@@ -408,10 +408,6 @@ export function setupAgent(
    */
   async function command(name: string): Promise<{ message: string }> {
     switch (name) {
-      case '/help':
-        return {
-          message: ENGINE_COMMANDS.map((item) => `${item.name}  ${item.description}`).join('\n')
-        }
       case '/clear':
         stopRun()
         contextScale = 1
