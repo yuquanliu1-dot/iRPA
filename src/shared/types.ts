@@ -71,6 +71,8 @@ export interface BrowserState {
   canGoBack: boolean
   canGoForward: boolean
   muted: boolean
+  /** Whether pointer and keyboard actions are drawn over the page. */
+  overlay: boolean
 }
 
 /** One saved address. */
@@ -194,6 +196,8 @@ export interface IrpaApi {
     reload(): Promise<BrowserState>
     fitWidth(): Promise<void>
     setMuted(muted: boolean): void
+    /** Draw pointer and keyboard actions over the page. */
+    setOverlay(enabled: boolean): void
     getState(): Promise<BrowserState>
     onState(callback: (state: BrowserState) => void): () => void
     /** Visibility and bounds of the native view, for diagnostics. */

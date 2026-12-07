@@ -32,6 +32,7 @@ const api: IrpaApi = {
     reload: () => ipcRenderer.invoke('browser:reload'),
     fitWidth: () => ipcRenderer.invoke('browser:fitWidth'),
     setMuted: (muted) => ipcRenderer.send('browser:setMuted', muted),
+    setOverlay: (enabled) => ipcRenderer.send('browser:setOverlay', enabled),
     getState: () => ipcRenderer.invoke('browser:getState'),
     onState: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, state: BrowserState): void => callback(state)

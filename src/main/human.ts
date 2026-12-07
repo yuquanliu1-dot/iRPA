@@ -11,6 +11,33 @@ import type { Locator, Page } from 'playwright-core'
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 const rand = (min: number, max: number): number => min + Math.random() * (max - min)
 
+/** What an action looks like, for the overlay that draws it. */
+export type HumanEvent =
+  | { kind: 'path'; points: { x: number; y: number }[] }
+  | { kind: 'click'; x: number; y: number }
+  | { kind: 'type'; text: string }
+  | { kind: 'key'; label: string; x: number; y: number }
+
+const listeners = new Set<(event: HumanEvent) => void>()
+
+/** Watch every pointer and keyboard action, so it can be shown on screen. */
+export function onHumanEvent(listener: (event: HumanEvent) => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+function emit(event: HumanEvent): void {
+  for (const listener of listeners) {
+    try {
+      listener(event)
+    } catch {
+      // A broken listener must not break the action it is watching.
+    }
+  }
+}
+
 /** Playwright does not expose the pointer position, so track it ourselves. */
 let pointer = { x: 0, y: 0 }
 
@@ -28,15 +55,20 @@ export async function glideTo(page: Page, x: number, y: number): Promise<void> {
   const bow = Math.min(140, distance * 0.3) * (Math.random() < 0.5 ? -1 : 1)
   const cx = pointer.x + dx / 2 - (dy / (distance || 1)) * bow
   const cy = pointer.y + dy / 2 + (dx / (distance || 1)) * bow
+  const path: { x: number; y: number }[] = []
   for (let i = 1; i <= steps; i++) {
     const t = i / steps
     const eased = t * t * (3 - 2 * t)
     const px = (1 - eased) ** 2 * pointer.x + 2 * (1 - eased) * eased * cx + eased ** 2 * x
     const py = (1 - eased) ** 2 * pointer.y + 2 * (1 - eased) * eased * cy + eased ** 2 * y
-    await page.mouse.move(px + rand(-1.2, 1.2), py + rand(-1.2, 1.2))
+    const jitterX = px + rand(-1.2, 1.2)
+    const jitterY = py + rand(-1.2, 1.2)
+    await page.mouse.move(jitterX, jitterY)
+    path.push({ x: jitterX, y: jitterY })
     await sleep(rand(6, 22))
   }
   pointer = { x, y }
+  emit({ kind: 'path', points: path })
 }
 
 /** Put the pointer over the page content, so wheel events reach it. */
@@ -83,6 +115,7 @@ export async function humanClick(page: Page, locator: Locator): Promise<void> {
   await page.mouse.down()
   await sleep(rand(45, 130))
   await page.mouse.up()
+  emit({ kind: 'click', x: tx, y: ty })
 }
 
 /**
@@ -126,15 +159,59 @@ export async function humanDrag(
   pointer = { x: to.x, y: to.y }
 }
 
+/**
+ * How long a finger keeps a key down. Playwright's delay option is the gap
+ * between keydown and keyup, which is exactly this.
+ */
+export const keyHold = (): number => rand(35, 95)
+
+/**
+ * The pause between two keystrokes. Most gaps are short; a real typist
+ * breaks now and then to think, and hesitates a little longer after a word.
+ */
+function nextGap(char: string): number {
+  if (/[.,!?;:]/.test(char)) return rand(150, 320)
+  if (char === ' ') return rand(90, 200)
+  if (Math.random() < 0.12) return rand(190, 430)
+  return rand(45, 130)
+}
+
 /** Type into a field character by character, with human pauses. */
 export async function humanType(page: Page, locator: Locator, text: string): Promise<void> {
   await humanClick(page, locator)
   await sleep(rand(250, 650))
   for (const char of text) {
-    await locator.pressSequentially(char)
-    await sleep(rand(55, 150))
-    if (char === ' ') await sleep(rand(120, 320))
+    // Each character is a real keydown/keyup pair with a hold in between.
+    await locator.pressSequentially(char, { delay: keyHold() })
+    emit({ kind: 'type', text: char })
+    await sleep(nextGap(char))
   }
+}
+
+/** Press a key the way a person does: reach for it, hold it, let go. */
+export async function humanPressKey(page: Page, key: string): Promise<void> {
+  await sleep(rand(70, 240))
+  await page.keyboard.press(key, { delay: keyHold() })
+  const label = NAMES[key] ?? key
+  emit({ kind: 'key', label, x: pointer.x, y: pointer.y })
+  await sleep(rand(60, 200))
+}
+
+/** How a key is shown on screen when it has no printable character. */
+const NAMES: Record<string, string> = {
+  Enter: '⏎ Enter',
+  Backspace: '⌫ Backspace',
+  Tab: '⇥ Tab',
+  Escape: 'Esc',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ArrowLeft: '←',
+  ArrowRight: '→',
+  Delete: '⌦ Delete',
+  PageDown: 'PageDown',
+  PageUp: 'PageUp',
+  Home: 'Home',
+  End: 'End'
 }
 
 /** Scroll with wheel events in steps, the way a person scrolls a page. */

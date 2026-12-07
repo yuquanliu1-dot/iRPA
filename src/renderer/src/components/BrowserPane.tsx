@@ -5,6 +5,7 @@ import {
   FolderHeart,
   Loader2,
   Maximize2,
+  MousePointer2,
   PanelTop,
   RotateCw,
   Star,
@@ -23,7 +24,8 @@ const EMPTY_STATE: BrowserState = {
   loading: false,
   canGoBack: false,
   canGoForward: false,
-  muted: false
+  muted: false,
+  overlay: false
 }
 
 const BAR_VISIBLE_KEY = 'irpa-bookmarks-bar'
@@ -213,6 +215,17 @@ export default function BrowserPane({ visible }: { visible: boolean }) {
           onClick={() => window.irpa.browser.setMuted(!state.muted)}
         >
           {state.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          title={state.overlay ? '隐藏鼠标与键盘操作' : '显示鼠标与键盘操作'}
+          onClick={() => window.irpa.browser.setOverlay(!state.overlay)}
+        >
+          <MousePointer2
+            size={14}
+            className={state.overlay ? 'text-[var(--primary)]' : undefined}
+          />
         </Button>
         <input
           className="input-base input-sm mx-1 flex-1"

@@ -86,6 +86,7 @@ function registerIpc(): void {
   ipcMain.handle('browser:reload', () => browserPane!.reload())
   ipcMain.handle('browser:fitWidth', () => browserPane!.fitWidth())
   ipcMain.on('browser:setMuted', (_event, muted: boolean) => browserPane?.setMuted(muted))
+  ipcMain.on('browser:setOverlay', (_event, enabled: boolean) => browserPane?.setOverlay(enabled))
   ipcMain.handle('browser:getState', () => browserPane!.getState())
   ipcMain.handle('browser:getViewState', () => browserPane!.getViewState())
 

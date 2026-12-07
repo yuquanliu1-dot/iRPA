@@ -4,7 +4,18 @@ import type { Locator, Page } from 'playwright-core'
 import { canonicalUrl, type BrowserState, type Rect } from '../shared/types'
 import { collectElements, parseAriaTree, type SnapshotElement } from './aria'
 import { applyChromeFingerprint, chromeUserAgent } from './fingerprint'
-import { humanClick, humanDrag, humanPause, humanScroll, humanType, scrollIntoView } from './human'
+import {
+  humanClick,
+  humanDrag,
+  humanPause,
+  humanPressKey,
+  humanScroll,
+  humanType,
+  keyHold,
+  onHumanEvent,
+  scrollIntoView
+} from './human'
+import { OverlayView } from './overlayView'
 import { PlaywrightBridge } from './pw'
 
 // Electron's own UA carries "Electron/x"; a real Chrome UA is used instead,
@@ -55,8 +66,10 @@ export interface PageImage {
 export class BrowserPane {
   readonly view: WebContentsView
   private readonly win: BrowserWindow
+  private readonly overlay: OverlayView
   private bounds: Rect = { x: 0, y: 0, width: 0, height: 0 }
   private visible = false
+  private overlayVisible = false
   private fitTimer: NodeJS.Timeout | undefined
   private logs: string[] = []
   private logsAttached = false
@@ -76,6 +89,11 @@ export class BrowserPane {
     this.view.setBackgroundColor('#ffffff')
     this.view.webContents.setUserAgent(CHROME_USER_AGENT)
     win.contentView.addChildView(this.view)
+    // A child window stacked above the page, drawing what the agent does.
+    this.overlay = new OverlayView(win)
+    // Every pointer and keyboard action is drawn on the overlay, in the
+    // coordinates of the page (the overlay maps them itself).
+    onHumanEvent((event) => this.overlay.push(event, this.view.webContents.getZoomFactor()))
     this.applyLayout()
     this.wireEvents()
     void this.view.webContents.loadURL('about:blank').catch(() => undefined)
@@ -112,8 +130,16 @@ export class BrowserPane {
       loading: wc.isLoading(),
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward(),
-      muted: wc.isAudioMuted()
+      muted: wc.isAudioMuted(),
+      overlay: this.overlayVisible
     }
+  }
+
+  /** Turn the pointer and keyboard visualisation on or off. */
+  setOverlay(enabled: boolean): void {
+    this.overlayVisible = enabled
+    this.applyLayout()
+    this.pushState()
   }
 
   setMuted(muted: boolean): void {
@@ -152,6 +178,8 @@ export class BrowserPane {
       // setVisible unavailable on older Electron; bounds still control placement
     }
     if (this.visible) this.view.setBounds(this.bounds)
+    this.overlay.setBounds(this.bounds)
+    this.overlay.setEnabled(this.overlayVisible && this.visible)
   }
 
   /** Public hook for the toolbar button: zoom the page to fit the pane width. */
@@ -527,15 +555,14 @@ export class BrowserPane {
       await humanType(await this.page(), locator, text)
     }
     if (submit) {
-      await locator.press('Enter', { timeout: 10_000 })
+      await locator.press('Enter', { timeout: 10_000, delay: keyHold() })
       await humanPause()
       await this.waitForIdle(5_000)
     }
   }
 
   async pressKey(key: string): Promise<void> {
-    const page = await this.page()
-    await page.keyboard.press(key)
+    await humanPressKey(await this.page(), key)
   }
 
   async scrollPage(direction: 'up' | 'down', amount = 700): Promise<void> {

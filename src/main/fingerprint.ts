@@ -25,6 +25,108 @@ function macOsVersion(): string {
   }
 }
 
+/**
+ * Runs in the page before any script of its own, on every navigation.
+ *
+ * The shapes below are the ones a real Chrome on this machine reports - the
+ * `chrome` object is the one a fresh Chrome has (app, csi and loadTimes, and
+ * no runtime: that only exists on extension pages), and the permission
+ * states are the ones a profile that was just opened has.
+ */
+const PAGE_SCRIPT = `(() => {
+  Object.defineProperty(Navigator.prototype, 'webdriver', {
+    get: () => false,
+    enumerable: true,
+    configurable: true
+  })
+
+  Object.defineProperty(window, 'chrome', {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: {
+      app: {
+        isInstalled: false,
+        installState: 'not_installed',
+        runningState: 'cannot_run',
+        InstallState: {
+          DISABLED: 'disabled',
+          INSTALLED: 'installed',
+          NOT_INSTALLED: 'not_installed'
+        },
+        RunningState: {
+          CANNOT_RUN: 'cannot_run',
+          READY_TO_RUN: 'ready_to_run',
+          RUNNING: 'running'
+        },
+        getDetails: function () { return null },
+        getIsInstalled: function () { return false }
+      },
+      csi: function () {
+        return { startE: Date.now(), onloadT: Date.now(), pageT: 0, tran: 15 }
+      },
+      loadTimes: function () {
+        const now = Date.now() / 1000
+        return {
+          requestTime: now,
+          startLoadTime: now,
+          commitLoadTime: now,
+          finishDocumentLoadTime: now,
+          finishLoadTime: now,
+          firstPaintTime: 0,
+          firstPaintAfterLoadTime: 0,
+          navigationType: 'Other',
+          wasFetchedViaSpdy: false,
+          wasNpnNegotiated: false,
+          npnNegotiatedProtocol: '',
+          wasAlternateProtocolAvailable: false,
+          connectionInfo: 'h2'
+        }
+      }
+    }
+  })
+
+  // Electron grants every permission by default, a fresh Chrome asks for
+  // them first. A site that sees "geolocation: granted" on a profile that
+  // was just opened knows it is not a real browser.
+  const asks = new Set([
+    'camera',
+    'clipboard-read',
+    'geolocation',
+    'microphone',
+    'midi',
+    'persistent-storage',
+    'window-management'
+  ])
+  const allows = new Set(['background-sync', 'payment-handler'])
+  const status = (name, state) => {
+    const value = new EventTarget()
+    Object.defineProperties(value, {
+      name: { value: name, enumerable: true },
+      state: { value: state, enumerable: true }
+    })
+    return value
+  }
+  const query = navigator.permissions.query.bind(navigator.permissions)
+  navigator.permissions.query = (descriptor) => {
+    const name = descriptor && descriptor.name
+    if (name === 'notifications' || asks.has(name)) {
+      return Promise.resolve(status(name, 'prompt'))
+    }
+    if (allows.has(name)) {
+      return Promise.resolve(status(name, 'granted'))
+    }
+    return query(descriptor)
+  }
+  if (typeof Notification !== 'undefined') {
+    Object.defineProperty(Notification, 'permission', {
+      get: () => 'default',
+      configurable: true
+    })
+    Notification.requestPermission = () => Promise.resolve('prompt')
+  }
+})()`
+
 let applied = new WeakSet<Page>()
 
 /**
@@ -80,15 +182,8 @@ export async function applyChromeFingerprint(page: Page): Promise<void> {
       'sec-ch-ua-platform': '"macOS"'
     }
   })
-  // navigator.webdriver is true while a debugger is attached; Chrome's own
-  // DevTools does not set it. Redefined at document start so every later
-  // navigation is covered too.
-  await page.addInitScript(() => {
-    Object.defineProperty(Navigator.prototype, 'webdriver', {
-      get: () => false,
-      enumerable: true,
-      configurable: true
-    })
-  })
+  // The page-level part runs before the page's own scripts, on every
+  // navigation. It is a plain string: the main process has no DOM types.
+  await page.addInitScript(PAGE_SCRIPT)
   applied.add(page)
 }
