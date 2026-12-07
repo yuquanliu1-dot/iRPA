@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { PanelLeftOpen } from 'lucide-react'
 import type { LlmConfigView } from '../../shared/types'
 import BrowserPane from './components/BrowserPane'
 import ChatPanel from './components/ChatPanel'
 import SettingsDialog from './components/SettingsDialog'
-import Button from './components/ui/Button'
 import { useTheme } from './hooks/useTheme'
 
 const MIN_CHAT_WIDTH = 340
@@ -65,16 +63,9 @@ export default function App() {
           theme={theme}
           onToggleTheme={toggle}
           onOpenSettings={() => setSettingsOpen(true)}
-          onHide={() => setChatHidden(true)}
         />
       </div>
-      {chatHidden ? (
-        <div className="flex h-full w-9 shrink-0 flex-col items-center border-r border-[var(--border)] py-2">
-          <Button variant="ghost" size="icon" title="显示对话框" onClick={() => setChatHidden(false)}>
-            <PanelLeftOpen size={15} />
-          </Button>
-        </div>
-      ) : (
+      {!chatHidden && (
         <div
           role="separator"
           aria-orientation="vertical"
@@ -86,7 +77,11 @@ export default function App() {
           }}
         />
       )}
-      <BrowserPane visible={!settingsOpen} />
+      <BrowserPane
+        visible={!settingsOpen}
+        chatHidden={chatHidden}
+        onToggleChat={() => setChatHidden((value) => !value)}
+      />
       <SettingsDialog
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}

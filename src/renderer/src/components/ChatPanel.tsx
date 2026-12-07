@@ -1,4 +1,4 @@
-import { Moon, PanelLeftClose, Settings2, Sparkles, Sun } from 'lucide-react'
+import { Moon, Settings2, Sparkles, Sun } from 'lucide-react'
 import type { LlmConfigView } from '../../../shared/types'
 import { PROVIDER_INFO } from '../../../shared/types'
 import { useChat } from '../hooks/useChat'
@@ -12,14 +12,12 @@ export default function ChatPanel({
   config,
   theme,
   onToggleTheme,
-  onOpenSettings,
-  onHide
+  onOpenSettings
 }: {
   config: LlmConfigView | null
   theme: Theme
   onToggleTheme: () => void
   onOpenSettings: () => void
-  onHide: () => void
 }) {
   const {
     items,
@@ -74,9 +72,6 @@ export default function ChatPanel({
           </Button>
           <Button variant="ghost" size="icon" title="设置" onClick={onOpenSettings}>
             <Settings2 size={14} />
-          </Button>
-          <Button variant="ghost" size="icon" title="隐藏对话框" onClick={onHide}>
-            <PanelLeftClose size={14} />
           </Button>
         </div>
       </header>

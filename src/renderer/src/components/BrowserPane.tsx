@@ -6,6 +6,9 @@ import {
   Loader2,
   Maximize2,
   MousePointer2,
+  MousePointer2Off,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelTop,
   RotateCw,
   Star,
@@ -36,7 +39,15 @@ function errorMessage(err: unknown): string {
   return raw.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
 }
 
-export default function BrowserPane({ visible }: { visible: boolean }) {
+export default function BrowserPane({
+  visible,
+  chatHidden,
+  onToggleChat
+}: {
+  visible: boolean
+  chatHidden: boolean
+  onToggleChat: () => void
+}) {
   const hostRef = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<BrowserState>(EMPTY_STATE)
   const [urlInput, setUrlInput] = useState('')
@@ -173,6 +184,14 @@ export default function BrowserPane({ visible }: { visible: boolean }) {
         <Button
           variant="ghost"
           size="icon"
+          title={chatHidden ? '显示对话框' : '隐藏对话框'}
+          onClick={onToggleChat}
+        >
+          {chatHidden ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
           title="后退"
           disabled={!state.canGoBack}
           onClick={() => void run(() => window.irpa.browser.back())}
@@ -222,10 +241,11 @@ export default function BrowserPane({ visible }: { visible: boolean }) {
           title={state.overlay ? '隐藏鼠标与键盘操作' : '显示鼠标与键盘操作'}
           onClick={() => window.irpa.browser.setOverlay(!state.overlay)}
         >
-          <MousePointer2
-            size={14}
-            className={state.overlay ? 'text-[var(--primary)]' : undefined}
-          />
+          {state.overlay ? (
+            <MousePointer2 size={14} className="text-[var(--primary)]" />
+          ) : (
+            <MousePointer2Off size={14} />
+          )}
         </Button>
         <input
           className="input-base input-sm mx-1 flex-1"
